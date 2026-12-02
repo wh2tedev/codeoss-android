@@ -1,0 +1,140 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      vscode_ref:
+        description: 'microsoft/vscode tag, branch or commit to build'
+        required: false
+        default: '37894bdee72f328987bf6400022e443e0b73a670'
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  VSCODE_REF: ${{ github.event.inputs.vscode_ref || '37894bdee72f328987bf6400022e443e0b73a670' }}
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+
+      - name: Checkout microsoft/vscode
+        uses: actions/checkout@v4
+        with:
+          repository: microsoft/vscode
+          ref: ${{ env.VSCODE_REF }}
+          path: vscode
+          fetch-depth: 1
+
+      - name: Cache the VS Code web build
+        id: web-cache
+        uses: actions/cache@v4
+        with:
+          path: vscode-web
+          key: vscode-web-${{ env.VSCODE_REF }}-v1
+
+      - name: Set up Node.js (version from VS Code)
+        if: steps.web-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: vscode/.nvmrc
+
+      - name: Install native build dependencies
+        if: steps.web-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential python3 pkg-config \
+            libx11-dev libxkbfile-dev libsecret-1-dev libkrb5-dev
+
+      - name: Build the VS Code web bundle
+        if: steps.web-cache.outputs.cache-hit != 'true'
+        working-directory: vscode
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: |
+          PNPM_VERSION=$(node -p "require('./package.json').packageManager?.split('@')[1] || ''")
+          if [ -n "$PNPM_VERSION" ]; then npm install -g "pnpm@${PNPM_VERSION}"; else npm install -g pnpm; fi
+          pnpm run preinstall
+          pnpm install --frozen-lockfile
+          node build/npm/electronTypes.ts
+          pnpm run gulp core-ci
+          pnpm run gulp vscode-web-min-ci
+          # The task writes ../vscode-web relative to the checkout
+          ls ../vscode-web
+
+      - name: Copy the web bundle into the app assets
+        run: node android/tools/assemble-assets.mjs vscode-web android/app/src/main/assets/web
+
+      - name: Run the local server smoke test
+        run: |
+          mkdir -p /tmp/smoke
+          J=android/app/src/main/java/dev/codeoss/android
+          javac -d /tmp/smoke $J/AssetSource.java $J/FileApi.java $J/IndexPage.java $J/LocalServer.java android/tests/ServerSmokeTest.java
+          java -cp /tmp/smoke dev.codeoss.android.ServerSmokeTest
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Use the release keystore if provided
+        env:
+          KEYSTORE_B64: ${{ secrets.CODEOSS_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "CODEOSS_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "CODEOSS_KEYSTORE_PASSWORD=${{ secrets.CODEOSS_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "CODEOSS_KEY_ALIAS=${{ secrets.CODEOSS_KEY_ALIAS }}" >> "$GITHUB_ENV"
+            echo "CODEOSS_KEY_PASSWORD=${{ secrets.CODEOSS_KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build the APK
+        run: gradle -p android assembleRelease -PversionCode=${{ github.run_number }} -PbuildId=${{ github.sha }}
+
+      - name: Name the APK
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/*.apk "dist/CodeOSS-android-${{ github.run_number }}.apk"
+          ls -lh dist
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CodeOSS-apk
+          path: dist/*.apk
+          if-no-files-found: error
+
+      - name: Publish a release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "build-${{ github.run_number }}" dist/*.apk \
+            --title "Build ${{ github.run_number }}" \
+            --notes "Automatic build of ${{ github.sha }} (VS Code ${{ env.VSCODE_REF }})"

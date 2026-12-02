@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="editor_background">#1F1F1F</color>
+    <color name="ic_background">#0066B8</color>
+
+    <style name="Theme.CodeOSS" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/editor_background</item>
+        <item name="android:statusBarColor">@color/editor_background</item>
+        <item name="android:navigationBarColor">@color/editor_background</item>
+    </style>
+</resources>

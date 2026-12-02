@@ -1,0 +1,61 @@
+plugins {
+    id 'com.android.application'
+}
+
+// A fixed development key is committed (app/codeoss-dev.jks) so that every CI build is signed
+// with the same key and new APKs install over old ones. For a key of your own, set the
+// KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD secrets (see README.md).
+def keystorePath = System.getenv('CODEOSS_KEYSTORE') ?: file('codeoss-dev.jks').path
+
+android {
+    namespace 'dev.codeoss.android'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'dev.codeoss.android'
+        minSdk 26
+        targetSdk 34
+        versionCode((project.findProperty('versionCode') ?: '1').toInteger())
+        versionName(project.findProperty('versionName') ?: '0.1.0')
+        buildConfigField 'String', 'BUILD_ID', "\"${project.findProperty('buildId') ?: 'dev'}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        release {
+            storeFile file(keystorePath)
+            storePassword System.getenv('CODEOSS_KEYSTORE_PASSWORD') ?: 'codeoss-dev'
+            keyAlias System.getenv('CODEOSS_KEY_ALIAS') ?: 'codeoss-dev'
+            keyPassword System.getenv('CODEOSS_KEY_PASSWORD') ?: 'codeoss-dev'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+        debug {
+            signingConfig signingConfigs.release
+        }
+    }
+
+    // The default pattern drops dot-files and folders that start with "_", which would silently
+    // remove files from the VS Code web bundle.
+    androidResources {
+        ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
