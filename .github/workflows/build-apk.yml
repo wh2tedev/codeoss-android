@@ -44,7 +44,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: vscode-web
-          key: vscode-web-${{ env.VSCODE_REF }}-v1
+          key: vscode-web-${{ env.VSCODE_REF }}-v2
 
       - name: Set up Node.js (version from VS Code)
         if: steps.web-cache.outputs.cache-hit != 'true'
@@ -77,6 +77,12 @@ jobs:
           pnpm run gulp vscode-web-min-ci
           # The task writes ../vscode-web relative to the checkout
           ls ../vscode-web
+          # The "web" bundle has no browser shell (workbench.js). The server-web bundle, built by
+          # core-ci, has it together with the workbench, so use that one as the page's out/ folder.
+          test -f out-vscode-reh-web-min/vs/code/browser/workbench/workbench.js
+          rm -rf ../vscode-web/out
+          cp -r out-vscode-reh-web-min ../vscode-web/out
+          find ../vscode-web/out -name '*.map' -delete
 
       - name: Copy the web bundle into the app assets
         run: node android/tools/assemble-assets.mjs vscode-web android/app/src/main/assets/web
