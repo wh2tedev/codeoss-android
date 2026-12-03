@@ -47,6 +47,18 @@ for (const f of ['node', 'node.exe']) {
 }
 console.log(`Removed ${removed} native/map files`);
 
+// 1b. node-pty (the terminal) has a native part that is not built for Android. Replace it with a module
+//     that offers the same API and gets its pseudo-terminal from Python (see node-pty-shim.js).
+const ptyDir = path.join(dir, 'node_modules', 'node-pty');
+fs.rmSync(ptyDir, { recursive: true, force: true });
+fs.mkdirSync(path.join(ptyDir, 'lib'), { recursive: true });
+const here = path.dirname(new URL(import.meta.url).pathname);
+fs.copyFileSync(path.join(here, 'node-pty-shim.js'), path.join(ptyDir, 'lib', 'index.js'));
+fs.copyFileSync(path.join(here, 'pty-bridge.py'), path.join(ptyDir, 'lib', 'pty-bridge.py'));
+fs.writeFileSync(path.join(ptyDir, 'package.json'),
+	JSON.stringify({ name: 'node-pty', version: '1.2.0-android', main: './lib/index.js' }, null, 2));
+console.log('Installed the Android terminal replacement for node-pty');
+
 // 2. Product configuration: offline webviews and the Open VSX extension gallery.
 const productPath = path.join(dir, 'product.json');
 const product = JSON.parse(fs.readFileSync(productPath, 'utf8'));
