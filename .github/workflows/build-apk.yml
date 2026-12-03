@@ -61,7 +61,7 @@ jobs:
 
       - name: Build the VS Code server
         if: steps.server-cache.outputs.cache-hit != 'true'
-        timeout-minutes: 35
+        timeout-minutes: 55
         working-directory: vscode
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -74,8 +74,13 @@ jobs:
           pnpm run preinstall
           pnpm install --frozen-lockfile
           node build/npm/electronTypes.ts
-          pnpm run gulp core-ci
-          pnpm run gulp vscode-reh-web-linux-x64-min-ci
+          # Only the web server bundle is needed. (core-ci also builds the desktop and plain server
+          # bundles in parallel, which is what hung on the runner.) One retry in case it hangs again.
+          for attempt in 1 2; do
+            timeout 20m pnpm run gulp vscode-reh-web-linux-x64-min && break
+            if [ "$attempt" = 2 ]; then echo "VS Code build failed twice" >&2; exit 1; fi
+            echo "VS Code build failed or hung, retrying..." >&2
+          done
           # The task writes ../vscode-reh-web-linux-x64 relative to the checkout
           ls ../vscode-reh-web-linux-x64
 
