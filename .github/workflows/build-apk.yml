@@ -61,6 +61,7 @@ jobs:
 
       - name: Build the VS Code server
         if: steps.server-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 35
         working-directory: vscode
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -90,6 +91,7 @@ jobs:
           key: runtime-${{ hashFiles('android/tools/fetch-runtime.py') }}-v1
 
       - name: Download the Node.js and Python runtime (Termux packages)
+        timeout-minutes: 15
         if: steps.runtime-cache.outputs.cache-hit != 'true'
         run: python3 android/tools/fetch-runtime.py android/app/src/main/assets/runtime.zip
 
