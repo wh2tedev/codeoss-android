@@ -46,6 +46,12 @@ class NodeServer(private val dirs: Dirs, private val token: String, val port: In
         env["LANG"] = "en_US.UTF-8"
         env["SHELL"] = "/system/bin/sh"
         env["SSL_CERT_FILE"] = "$prefix/etc/tls/cert.pem"
+        // Termux's builds look for their OpenSSL config under /data/data/com.termux, which this app cannot read.
+        val opensslConf = File(dirs.runtime, "openssl.cnf")
+        if (!opensslConf.exists()) {
+            opensslConf.writeText("# Intentionally empty: use OpenSSL's built-in defaults.\n")
+        }
+        env["OPENSSL_CONF"] = opensslConf.path
         env["GIT_EXEC_PATH"] = "$prefix/libexec/git-core"
         env["GIT_TEMPLATE_DIR"] = "$prefix/share/git-core/templates"
         env["NODE_OPTIONS"] = "--require " + File(dirs.runtime, "preload.js").path
