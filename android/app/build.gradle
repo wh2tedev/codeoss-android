@@ -1,5 +1,7 @@
 plugins {
     id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
 }
 
 // A fixed development key is committed (app/codeoss-dev.jks) so that every CI build is signed
@@ -14,14 +16,12 @@ android {
     defaultConfig {
         applicationId 'dev.codeoss.android'
         minSdk 26
-        targetSdk 34
+        // 28 on purpose: from Android 10 (target 29) the system forbids running programs that an app
+        // has unpacked into its own storage, which is how Node.js and Python run here. Same as Termux.
+        targetSdk 28
         versionCode((project.findProperty('versionCode') ?: '1').toInteger())
         versionName(project.findProperty('versionName') ?: '0.1.0')
         buildConfigField 'String', 'BUILD_ID', "\"${project.findProperty('buildId') ?: 'dev'}\""
-    }
-
-    buildFeatures {
-        buildConfig true
     }
 
     signingConfigs {
@@ -43,10 +43,15 @@ android {
         }
     }
 
-    // The default pattern drops dot-files and folders that start with "_", which would silently
-    // remove files from the VS Code web bundle.
+    // The runtime and server zips are already compressed. Storing them as they are keeps the APK
+    // build fast and lets the app read their size for the progress bar.
     androidResources {
-        ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
+        noCompress += ['zip']
+    }
+
+    buildFeatures {
+        compose true
+        buildConfig true
     }
 
     compileOptions {
@@ -54,8 +59,23 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
     lint {
         abortOnError false
         checkReleaseBuilds false
     }
+}
+
+dependencies {
+    def composeBom = platform('androidx.compose:compose-bom:2024.10.01')
+    implementation composeBom
+    implementation 'androidx.activity:activity-compose:1.9.3'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.core:core-ktx:1.13.1'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
 }

@@ -1,49 +1,59 @@
 # Code OSS for Android
 
-Code OSS (VS Code) running on Android. The app hosts the official VS Code **web** workbench
-(`gulp vscode-web-min-ci`) in a WebView, served by a small HTTP server on `127.0.0.1` inside the app.
-A bundled extension (`android-fs`) exposes the device's files to the editor.
+The full VS Code server (Code OSS) running **on the device**, with its own Node.js and Python, shown in a
+WebView. The app is written in Kotlin + Jetpack Compose.
+
+```
+Compose UI ── WebView ── http://127.0.0.1:18789 ── Node.js (VS Code server) ── extensions (Node)
+                                                         └─ Python, git, ripgrep
+```
 
 ## Get the APK
 
-Every push to `main` runs `.github/workflows/build-apk.yml`, which builds VS Code web, packs it into
-the app, runs a server smoke test, builds the APK and attaches it to a GitHub Release (and as a workflow
-artifact). Run it manually from the *Actions* tab to build another VS Code version (`vscode_ref`).
+Every push to `main` runs `.github/workflows/build-apk.yml`: it builds the VS Code server, downloads the
+Node.js/Python runtime from the Termux package repository, builds the APK and attaches it to a GitHub Release
+(and as a workflow artifact). The first build is long; the server and runtime packages are cached afterwards.
 
-The first build takes a long time (VS Code compiles from scratch); later builds reuse a cache for the
-same VS Code ref.
+## How it works
 
-## Layout
+- `tools/prepare-server.mjs` – packs `gulp vscode-reh-web-linux-x64-min-ci` into `server.zip` (drops x86-64
+  binaries, points webviews at `*.localhost:18789`, selects the Open VSX gallery, patches the CSP).
+- `tools/fetch-runtime.py` – builds `runtime.zip` (Node.js, Python + pip, git, ripgrep, CA certificates) from
+  Termux's aarch64 packages, following their dependencies.
+- On first launch the app unpacks both zips into its private storage (`ServerService`, `Installer`) and starts
+  `node server-main.js` as a child process (`NodeServer`) inside a foreground service.
+- `NODE_OPTIONS=--require preload.js` makes Termux's Node report `linux` instead of `android`.
+- Settings, extensions and logs live in `files/data/`, and survive updates.
 
-- `android/app/src/main/java/dev/codeoss/android/`
-  - `MainActivity` – WebView host.
-  - `LocalServer` – loopback HTTP server: static files, extension files, file API.
-  - `FileApi` – file operations confined to the root folder.
-  - `IndexPage` – renders the workbench page and its configuration.
-- `android/app/src/main/assets/ext/android-fs/` – extension that registers the `androidfs:` file system.
-- `android/tools/assemble-assets.mjs` – copies the web build into the app assets.
-- `android/tests/ServerSmokeTest.java` – plain-Java test of the server.
+## Why `targetSdk 28`
+
+Since Android 10, apps that target 29 or higher cannot run programs they unpacked themselves. Node.js and
+Python are exactly that, so the app targets 28 like Termux does. It installs fine, but **cannot be published
+on Google Play**.
+
+## Python
+
+Python is on the `PATH` of the server and set as `python.defaultInterpreterPath`. Install a Python extension
+from the Extensions view (Open VSX). Microsoft's Python and Pylance extensions are not on Open VSX; use one
+that is, such as a Pyright-based extension. `pip` works for pure-Python packages; there is no compiler.
 
 ## Storage
 
-By default the editor works in the app's own folder. Run **Android: Grant All Files Access** (or accept the
-prompt on first launch) to browse any folder on the device.
-
-## Security
-
-A random secret is generated at each launch and required by the page and the API; the server only accepts
-loopback Host headers and rejects paths that escape the root.
+The first project is the app's own folder. Allow file access when asked (or run the prompt again from the
+system settings) to open any folder with File > Open Folder. The last project is reopened on launch.
 
 ## Signing
 
-Builds use `android/app/codeoss-dev.jks`, a **public** development key, so anyone can sign an APK that
-updates yours. For real use set the secrets `CODEOSS_KEYSTORE_BASE64`, `CODEOSS_KEYSTORE_PASSWORD`,
-`CODEOSS_KEY_ALIAS` and `CODEOSS_KEY_PASSWORD`.
+Builds use `android/app/codeoss-dev.jks`, a **public** development key. For real use set the secrets
+`CODEOSS_KEYSTORE_BASE64`, `CODEOSS_KEYSTORE_PASSWORD`, `CODEOSS_KEY_ALIAS` and `CODEOSS_KEY_PASSWORD`.
 
-## Limitations and status
+## Status and limitations
 
-- **Not tested on a device.** The server and file API pass the smoke test; the VS Code build, the Gradle
-  build and the WebView behavior (including `*.localhost` webview origins and service workers) have not been run.
-- There is **no integrated terminal**: VS Code web has none, and this app does not add one yet.
-- The server stops when the app process is killed.
-- Extensions come from Open VSX and must be web extensions.
+- **Untested on a device.** Nothing here has been run on Android; expect to fix things on the first runs.
+  If the editor fails to start, the app shows the server's last output.
+- No integrated terminal yet: `node-pty` has to be compiled for Android.
+- Native modules built for x86-64 are removed. File watching (`@parcel/watcher`) and others are unavailable until
+  they are built for Android, so changes made outside the editor may not show until you refresh the Explorer.
+- The APK is large (hundreds of MB): it carries the editor, Node.js and Python.
+- Android 12+ can stop background processes. Keep the notification ("Code OSS is running") and, if the server
+  gets killed, exclude the app from battery optimization.

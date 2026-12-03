@@ -39,28 +39,28 @@ jobs:
           path: vscode
           fetch-depth: 1
 
-      - name: Cache the VS Code web build
-        id: web-cache
+      - name: Cache the VS Code server package
+        id: server-cache
         uses: actions/cache@v4
         with:
-          path: vscode-web
-          key: vscode-web-${{ env.VSCODE_REF }}-v2
+          path: android/app/src/main/assets/server.zip
+          key: vscode-server-${{ env.VSCODE_REF }}-${{ hashFiles('android/tools/prepare-server.mjs') }}-v1
 
       - name: Set up Node.js (version from VS Code)
-        if: steps.web-cache.outputs.cache-hit != 'true'
+        if: steps.server-cache.outputs.cache-hit != 'true'
         uses: actions/setup-node@v4
         with:
           node-version-file: vscode/.nvmrc
 
       - name: Install native build dependencies
-        if: steps.web-cache.outputs.cache-hit != 'true'
+        if: steps.server-cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential python3 pkg-config \
             libx11-dev libxkbfile-dev libsecret-1-dev libkrb5-dev
 
-      - name: Build the VS Code web bundle
-        if: steps.web-cache.outputs.cache-hit != 'true'
+      - name: Build the VS Code server
+        if: steps.server-cache.outputs.cache-hit != 'true'
         working-directory: vscode
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -74,25 +74,30 @@ jobs:
           pnpm install --frozen-lockfile
           node build/npm/electronTypes.ts
           pnpm run gulp core-ci
-          pnpm run gulp vscode-web-min-ci
-          # The task writes ../vscode-web relative to the checkout
-          ls ../vscode-web
-          # The "web" bundle has no browser shell (workbench.js). The server-web bundle, built by
-          # core-ci, has it together with the workbench, so use that one as the page's out/ folder.
-          test -f out-vscode-reh-web-min/vs/code/browser/workbench/workbench.js
-          rm -rf ../vscode-web/out
-          cp -r out-vscode-reh-web-min ../vscode-web/out
-          find ../vscode-web/out -name '*.map' -delete
+          pnpm run gulp vscode-reh-web-linux-x64-min-ci
+          # The task writes ../vscode-reh-web-linux-x64 relative to the checkout
+          ls ../vscode-reh-web-linux-x64
 
-      - name: Copy the web bundle into the app assets
-        run: node android/tools/assemble-assets.mjs vscode-web android/app/src/main/assets/web
+      - name: Package the server for the app
+        if: steps.server-cache.outputs.cache-hit != 'true'
+        run: node android/tools/prepare-server.mjs vscode-reh-web-linux-x64 android/app/src/main/assets/server.zip
 
-      - name: Run the local server smoke test
+      - name: Cache the Node.js and Python runtime
+        id: runtime-cache
+        uses: actions/cache@v4
+        with:
+          path: android/app/src/main/assets/runtime.zip
+          key: runtime-${{ hashFiles('android/tools/fetch-runtime.py') }}-v1
+
+      - name: Download the Node.js and Python runtime (Termux packages)
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        run: python3 android/tools/fetch-runtime.py android/app/src/main/assets/runtime.zip
+
+      - name: Check the packages
         run: |
-          mkdir -p /tmp/smoke
-          J=android/app/src/main/java/dev/codeoss/android
-          javac -d /tmp/smoke $J/AssetSource.java $J/FileApi.java $J/IndexPage.java $J/LocalServer.java android/tests/ServerSmokeTest.java
-          java -cp /tmp/smoke dev.codeoss.android.ServerSmokeTest
+          node --check android/tools/prepare-server.mjs
+          python3 -m py_compile android/tools/fetch-runtime.py
+          ls -lh android/app/src/main/assets/
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -139,6 +144,7 @@ jobs:
           name: CodeOSS-apk
           path: dist/*.apk
           if-no-files-found: error
+          compression-level: 0
 
       - name: Publish a release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
