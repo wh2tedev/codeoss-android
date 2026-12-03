@@ -56,6 +56,9 @@ class NodeServer(private val dirs: Dirs, private val token: String, val port: In
         env["GIT_TEMPLATE_DIR"] = "$prefix/share/git-core/templates"
         env["NODE_OPTIONS"] = "--require " + File(dirs.runtime, "preload.js").path
         env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["PYTHONHOME"] = prefix
+        env["TERMINFO"] = "$prefix/share/terminfo"
+        env["SSL_CERT_DIR"] = "$prefix/etc/tls"
         env.remove("LD_PRELOAD")
 
         dirs.logFile.parentFile?.mkdirs()

@@ -97,7 +97,8 @@ object Installer {
         val rg = File(dirs.prefix, "bin/rg")
         if (!rg.exists()) return
         val base = File(dirs.server, "node_modules/@vscode/ripgrep-universal/bin")
-        val targets = mutableListOf(File(base, "linux-arm64/rg"))
+        // Node here reports its platform as "android" to some helpers, which then look under android-arm64.
+        val targets = mutableListOf(File(base, "linux-arm64/rg"), File(base, "android-arm64/rg"))
         base.walkTopDown().filter { it.isFile && it.name == "rg" }.forEach { targets.add(it) }
         for (t in targets.distinct()) {
             t.parentFile?.mkdirs()
@@ -129,18 +130,29 @@ object Installer {
                 """.trimIndent() + "\n"
             )
         }
-        val machine = File(dirs.userData, "Machine/settings.json")
-        if (!machine.exists()) {
-            machine.parentFile?.mkdirs()
-            machine.writeText(
-                """
-                {
-                  "extensions.verifySignature": false,
-                  "python.defaultInterpreterPath": "${python.replace("\\", "\\\\")}"
-                }
-                """.trimIndent() + "\n"
-            )
+        writeMachineSettings(dirs, python)
+    }
+
+    /**
+     * Facts about this device that the editor must not guess. The server reads machine settings from
+     * `<server-data-dir>/data/Machine/settings.json` (not from `<user-data-dir>`), and the workbench
+     * takes them from the server. Only these keys are written, so the user's other keys are kept.
+     */
+    private fun writeMachineSettings(dirs: Dirs, python: String) {
+        val file = File(dirs.serverData, "data/Machine/settings.json")
+        file.parentFile?.mkdirs()
+        val json = try {
+            if (file.exists()) org.json.JSONObject(file.readText()) else org.json.JSONObject()
+        } catch (e: org.json.JSONException) {
+            org.json.JSONObject()
         }
+        json.put("extensions.verifySignature", false)
+        json.put("python.defaultInterpreterPath", python)
+        // The Python extension's native environment locator is built for desktop systems and does not
+        // run here. Use its JavaScript locator, and the classic interpreter picker.
+        json.put("python.locator", "js")
+        json.put("python.useEnvironmentsExtension", false)
+        file.writeText(json.toString(2) + "\n")
     }
 
     private class CountingStream(input: InputStream, private val onBytes: (Long) -> Unit) : FilterInputStream(input) {

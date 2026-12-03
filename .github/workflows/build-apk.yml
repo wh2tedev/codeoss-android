@@ -44,7 +44,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: android/app/src/main/assets/server.zip
-          key: vscode-server-${{ env.VSCODE_REF }}-${{ hashFiles('android/tools/prepare-server.mjs') }}-v1
+          key: vscode-server-${{ env.VSCODE_REF }}-${{ hashFiles('android/tools/prepare-server.mjs') }}-v2
 
       - name: Set up Node.js (version from VS Code)
         if: steps.server-cache.outputs.cache-hit != 'true'
@@ -58,6 +58,30 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential python3 pkg-config \
             libx11-dev libxkbfile-dev libsecret-1-dev libkrb5-dev
+
+      - name: Patch VS Code for Android
+        if: steps.server-cache.outputs.cache-hit != 'true'
+        working-directory: vscode
+        run: |
+          # Node on Android reports process.platform === 'android'. The editor's forked helper processes
+          # (terminal host, extension host) are started without NODE_OPTIONS, so the app's preload cannot
+          # change that for them. Teach VS Code itself that Android is Linux.
+          python3 - <<'PY'
+          import sys
+
+          def sub(path, old, new):
+              text = open(path, encoding='utf-8').read()
+              if old not in text:
+                  sys.exit('Patch target not found in ' + path)
+              open(path, 'w', encoding='utf-8').write(text.replace(old, new, 1))
+
+          sub('src/vs/base/common/platform.ts',
+              "_isLinux = (nodeProcess.platform === 'linux');",
+              "_isLinux = (nodeProcess.platform === 'linux' || nodeProcess.platform === 'android');")
+          sub('src/vs/platform/environment/node/userDataPath.ts',
+              "\t\tcase 'linux':\n\t\t\tappDataPath",
+              "\t\tcase 'linux':\n\t\tcase 'android':\n\t\t\tappDataPath")
+          PY
 
       - name: Build the VS Code server
         if: steps.server-cache.outputs.cache-hit != 'true'
