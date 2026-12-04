@@ -21,6 +21,8 @@ android {
         targetSdk 28
         versionCode((project.findProperty('versionCode') ?: '1').toInteger())
         versionName(project.findProperty('versionName') ?: '0.1.0')
+        // GitHub repository whose latest Release the app checks for updates (set by CI).
+        buildConfigField 'String', 'UPDATE_REPO', "\"${project.findProperty('updateRepo') ?: 'wh2tede/codeoss-android'}\""
         buildConfigField 'String', 'BUILD_ID', "\"${project.findProperty('buildId') ?: 'dev'}\""
     }
 

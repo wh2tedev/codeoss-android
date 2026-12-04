@@ -27,6 +27,15 @@ PREFIX = '/data/data/com.termux/files/usr'
 
 ROOTS = ['nodejs', 'python', 'python-pip', 'git', 'ripgrep', 'ca-certificates']
 
+# Python libraries with native code. PyPI has no wheels for Android and the device has no compiler, so
+# they come prebuilt from Termux. Optional: a name that is not in the repository is skipped with a notice
+# instead of failing the build. Each one adds to the size of the APK.
+EXTRAS = [
+    'python-numpy', 'python-scipy', 'python-pillow', 'python-cryptography', 'python-lxml',
+    'python-pandas', 'matplotlib', 'python-yaml', 'python-psutil', 'python-cffi', 'python-orjson',
+    'python-bcrypt', 'python-greenlet', 'python-pydantic-core', 'python-sqlalchemy',
+]
+
 # Things that make the zip bigger and are of no use on the device.
 DROP_DIRS = [
     'include', 'share/man', 'share/doc', 'share/info', 'share/locale', 'share/bash-completion',
@@ -85,6 +94,11 @@ def dependencies(fields):
 def resolve(packages):
     selected = {}
     queue = list(ROOTS)
+    for extra in EXTRAS:
+        if extra in packages:
+            queue.append(extra)
+        else:
+            print('  (optional package %s is not in the Termux repository, skipped)' % extra)
     while queue:
         name = queue.pop(0)
         if name not in packages:

@@ -57,12 +57,17 @@ class MainActivity : ComponentActivity() {
     private var storageGeneration by mutableIntStateOf(0)
     private var askedStorage by mutableStateOf(false)
     private var hadStorage = false
+    private var update by mutableStateOf<UpdateInfo?>(null)
+    private var updateProgress by mutableStateOf<Float?>(null)
+    private var updateError by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         askedStorage = prefs().getBoolean(PREF_ASKED_STORAGE, false)
         hadStorage = hasStorageAccess()
         ServerService.start(this)
+        Thread { Updater.cleanup(this) }.start()
+        checkForUpdate()
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = EditorBackground, surface = EditorBackground)) {
@@ -82,6 +87,7 @@ class MainActivity : ComponentActivity() {
                         ServerState.Starting -> ProgressScreen("Starting the editor", -1f)
                         ServerState.Idle -> IdleScreen()
                     }
+                    UpdateDialog()
                 }
             }
         }
@@ -112,6 +118,80 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         webView = null
         super.onDestroy()
+    }
+
+    // ------------------------------------------------------------------ updates
+
+    /** Looks for a newer build on GitHub (at most every few hours) and offers it. */
+    private fun checkForUpdate() {
+        val now = System.currentTimeMillis()
+        if (now - prefs().getLong(PREF_UPDATE_CHECK, 0L) < Updater.CHECK_EVERY_MS) return
+        Thread {
+            try {
+                val found = Updater.check()
+                prefs().edit().putLong(PREF_UPDATE_CHECK, now).apply()
+                if (found != null) runOnUiThread { update = found }
+            } catch (e: Exception) {
+                Log.w(TAG, "Update check failed: ${e.message}")
+            }
+        }.start()
+    }
+
+    private fun startUpdate(info: UpdateInfo) {
+        if (!Updater.canInstall(this)) {
+            updateError = "Allow this app to install updates in the screen that just opened, then tap Update again."
+            Updater.openInstallSettings(this)
+            return
+        }
+        updateError = null
+        updateProgress = 0f
+        Thread {
+            try {
+                val apk = Updater.download(this, info) { p -> runOnUiThread { updateProgress = p } }
+                runOnUiThread {
+                    updateProgress = null
+                    update = null
+                    Updater.install(this, apk)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    updateProgress = null
+                    updateError = "The download failed: ${e.message}"
+                }
+            }
+        }.start()
+    }
+
+    @Composable
+    private fun UpdateDialog() {
+        val info = update ?: return
+        val progress = updateProgress
+        AlertDialog(
+            onDismissRequest = { if (progress == null) update = null },
+            title = { Text("Update available") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Build ${info.build} is ready (${info.size / 1_048_576} MB). " +
+                            "Your projects, settings and extensions are kept."
+                    )
+                    if (progress != null) {
+                        if (progress >= 0f) {
+                            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    updateError?.let { Text(it, color = Color(0xFFF48771)) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = progress == null, onClick = { startUpdate(info) }) { Text("Update") }
+            },
+            dismissButton = {
+                TextButton(enabled = progress == null, onClick = { update = null }) { Text("Later") }
+            },
+        )
     }
 
     // ------------------------------------------------------------------ storage
@@ -298,6 +378,7 @@ class MainActivity : ComponentActivity() {
         private const val TAG = "CodeOSS"
         private const val PREF_FOLDER = "folder"
         private const val PREF_ASKED_STORAGE = "asked_storage"
+        private const val PREF_UPDATE_CHECK = "update_check"
         private val EditorBackground = Color(0xFF1F1F1F)
     }
 }

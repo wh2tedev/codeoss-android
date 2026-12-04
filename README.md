@@ -31,6 +31,13 @@ Since Android 10, apps that target 29 or higher cannot run programs they unpacke
 Python are exactly that, so the app targets 28 like Termux does. It installs fine, but **cannot be published
 on Google Play**.
 
+## Updates
+
+On launch the app checks the latest GitHub Release (every 6 hours at most) and offers to download and install
+it. All builds are signed with the same key and have a growing `versionCode`, so the new APK installs over the
+old one and the app's data (projects settings, extensions, pip packages) is kept. The first time, Android asks
+to allow this app to install apps. If you ever switch to a different signing key, uninstall once.
+
 ## Python
 
 Python is on the `PATH` of the server and set as `python.defaultInterpreterPath`. Install a Python extension

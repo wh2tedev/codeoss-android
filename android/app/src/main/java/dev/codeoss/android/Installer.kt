@@ -32,6 +32,7 @@ object Installer {
         dirs.ensureDataDirs()
         if (!isInstalled(dirs)) {
             dirs.stamp.delete()
+            rescueUserPackages(dirs)
             dirs.runtime.deleteRecursively()
             dirs.server.deleteRecursively()
 
@@ -44,12 +45,68 @@ object Installer {
             onProgress("Preparing the editor (first launch only)", 0f)
             unzip(context, RUNTIME_ZIP, dirs.runtime) { report("Unpacking Node.js and Python", it) }
             unzip(context, SERVER_ZIP, dirs.server) { report("Unpacking VS Code", it) }
+            writeShippedManifest(dirs)
+            restoreUserPackages(dirs)
             dirs.stamp.writeText(BuildConfig.BUILD_ID)
         }
         File(dirs.runtime, "preload.js").writeText(PRELOAD)
         installRipgrep(dirs)
         fixScriptInterpreters(dirs)
         writeDefaultSettings(dirs)
+    }
+
+    // ---- Packages the user installed with pip survive an app update.
+    // The runtime is unpacked again on every update. Before that, whatever is in site-packages and bin
+    // that did not come from runtime.zip is set aside, and put back afterwards (a name that the new
+    // runtime ships itself wins). runtime-files.txt lists what the last unpacking shipped.
+
+    private fun pythonLib(prefix: File): File? =
+        File(prefix, "lib").listFiles { f -> f.isDirectory && f.name.startsWith("python3") }
+            ?.minByOrNull { it.name }
+
+    private fun userDirs(prefix: File): List<String> {
+        val py = pythonLib(prefix) ?: return emptyList()
+        return listOf("lib/${py.name}/site-packages", "bin")
+    }
+
+    private fun rescueUserPackages(dirs: Dirs) {
+        val manifest = File(dirs.data, "runtime-files.txt")
+        if (!manifest.exists() || pythonLib(dirs.prefix) == null) return
+        val shipped = manifest.readLines().toHashSet()
+        val rescued = File(dirs.data, "rescued")
+        rescued.deleteRecursively()
+        for (rel in userDirs(dirs.prefix)) {
+            for (name in File(dirs.prefix, rel).list() ?: emptyArray()) {
+                if (name == "__pycache__" || "$rel/$name" in shipped) continue
+                val target = File(rescued, "$rel/$name")
+                target.parentFile?.mkdirs()
+                File(File(dirs.prefix, rel), name).renameTo(target)
+            }
+        }
+    }
+
+    private fun writeShippedManifest(dirs: Dirs) {
+        val lines = ArrayList<String>()
+        for (rel in userDirs(dirs.prefix)) {
+            for (name in File(dirs.prefix, rel).list() ?: emptyArray()) lines.add("$rel/$name")
+        }
+        File(dirs.data, "runtime-files.txt").writeText(lines.joinToString("\n"))
+    }
+
+    private fun restoreUserPackages(dirs: Dirs) {
+        val rescued = File(dirs.data, "rescued")
+        if (!rescued.exists()) return
+        for (rel in userDirs(dirs.prefix)) {
+            val from = File(rescued, rel)
+            val to = File(dirs.prefix, rel)
+            for (name in from.list() ?: emptyArray()) {
+                val target = File(to, name)
+                if (target.exists()) continue
+                to.mkdirs()
+                File(from, name).renameTo(target)
+            }
+        }
+        rescued.deleteRecursively()
     }
 
     private fun sizeOf(context: Context, asset: String): Long = try {

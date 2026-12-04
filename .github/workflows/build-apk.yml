@@ -188,7 +188,7 @@ jobs:
           fi
 
       - name: Build the APK
-        run: gradle -p android assembleRelease -PversionCode=${{ github.run_number }} -PbuildId=${{ github.sha }}
+        run: gradle -p android assembleRelease -PversionCode=${{ github.run_number }} -PbuildId=${{ github.sha }} -PupdateRepo=${{ github.repository }}
 
       - name: Name the APK
         run: |
