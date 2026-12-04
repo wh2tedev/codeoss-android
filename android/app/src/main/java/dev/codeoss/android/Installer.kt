@@ -48,6 +48,7 @@ object Installer {
         }
         File(dirs.runtime, "preload.js").writeText(PRELOAD)
         installRipgrep(dirs)
+        fixScriptInterpreters(dirs)
         writeDefaultSettings(dirs)
     }
 
@@ -93,6 +94,27 @@ object Installer {
      * The server ships a ripgrep for the build machine (x86-64). Replace it with the one for this
      * device, in every place the server might look for it.
      */
+    /**
+     * Termux's command scripts (pip, pip3, ...) start with `#!/data/data/com.termux/files/usr/bin/...`, a
+     * path inside another app that this one cannot read, so running them fails with "Permission denied".
+     * Point them at this app's own copy of the runtime.
+     */
+    private fun fixScriptInterpreters(dirs: Dirs) {
+        val termux = "/data/data/com.termux/files/usr"
+        val own = dirs.prefix.path
+        val files = File(dirs.prefix, "bin").listFiles() ?: return
+        for (f in files) {
+            if (!f.isFile || f.length() > 1_000_000L) continue
+            val head = ByteArray(2)
+            val read = f.inputStream().use { it.read(head) }
+            if (read != 2 || head[0] != '#'.code.toByte() || head[1] != '!'.code.toByte()) continue
+            val text = String(f.readBytes(), Charsets.ISO_8859_1)
+            if (!text.contains(termux)) continue
+            f.writeBytes(text.replace(termux, own).toByteArray(Charsets.ISO_8859_1))
+            f.setExecutable(true, false)
+        }
+    }
+
     private fun installRipgrep(dirs: Dirs) {
         val rg = File(dirs.prefix, "bin/rg")
         if (!rg.exists()) return

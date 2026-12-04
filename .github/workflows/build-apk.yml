@@ -142,6 +142,21 @@ jobs:
           python3 -m py_compile android/tools/fetch-runtime.py
           ls -lh android/app/src/main/assets/
 
+      - name: Report what takes space in the packages
+        run: |
+          python3 - <<'PY'
+          import zipfile, collections
+          for name in ('server', 'runtime'):
+              z = zipfile.ZipFile(f'android/app/src/main/assets/{name}.zip')
+              sizes = collections.Counter()
+              for i in z.infolist():
+                  parts = i.filename.split('/')
+                  sizes['/'.join(parts[:3])] += i.compress_size
+              print(f'--- {name}.zip: top folders by compressed size (MB)')
+              for k, v in sizes.most_common(25):
+                  print(f'{v/1048576:8.1f}  {k}')
+          PY
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
