@@ -44,7 +44,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: android/app/src/main/assets/server.zip
-          key: vscode-server-${{ env.VSCODE_REF }}-${{ hashFiles('android/tools/prepare-server.mjs') }}-v2
+          key: vscode-server-${{ env.VSCODE_REF }}-${{ hashFiles('android/tools/prepare-server.mjs') }}-v3
 
       - name: Set up Node.js (version from VS Code)
         if: steps.server-cache.outputs.cache-hit != 'true'
@@ -81,6 +81,18 @@ jobs:
           sub('src/vs/platform/environment/node/userDataPath.ts',
               "\t\tcase 'linux':\n\t\t\tappDataPath",
               "\t\tcase 'linux':\n\t\tcase 'android':\n\t\t\tappDataPath")
+
+          # Forked helpers also run extensions (Python's among them), which read process.platform on their
+          # own. Make every forked process report 'linux'. This runs before any other module is loaded.
+          with open('src/bootstrap-android.ts', 'w', encoding='utf-8') as f:
+              f.write("/* Android: Node reports 'android'; present it as 'linux' to everything in this process. */\n"
+                      "if (process.platform === 'android') {\n"
+                      "\tObject.defineProperty(process, 'platform', { value: 'linux', configurable: true });\n"
+                      "}\n"
+                      "export { };\n")
+          sub('src/bootstrap-fork.ts',
+              "import * as performance from './vs/base/common/performance.js';",
+              "import './bootstrap-android.js';\nimport * as performance from './vs/base/common/performance.js';")
           PY
 
       - name: Build the VS Code server
