@@ -46,6 +46,10 @@ for (const f of ['node', 'node.exe']) {
 	fs.rmSync(path.join(dir, f), { force: true });
 }
 console.log(`Removed ${removed} native/map files`);
+// Native executables that are not .node files: built for the build machine, 12 MB, cannot run on the phone.
+for (const d of ['node_modules/@microsoft/copilot-sdk-linux-x64']) {
+	fs.rmSync(path.join(dir, d), { recursive: true, force: true });
+}
 
 // 1b. node-pty (the terminal) has a native part that is not built for Android. Replace it with a module
 //     that offers the same API and gets its pseudo-terminal from Python (see node-pty-shim.js).

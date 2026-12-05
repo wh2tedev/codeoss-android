@@ -5,6 +5,19 @@ and the project uses [Semantic Versioning](https://semver.org/) (see "Versioning
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-05
+
+### Fixed
+- The terminal still ran with `TERM=dumb` in 0.2.0: the cached server package was reused, so the fix did not
+  reach the APK. With `dumb`, bash cannot move the cursor and redrew long lines with stray `<` marks. The
+  app now sets `TERM=xterm-256color` itself, and the cache key covers every file that goes into the server.
+- bash no longer prints "Permission denied" for Termux's system bashrc when Termux is installed.
+
+### Changed
+- The APK is much smaller: the runtime stored 150 copies of the git binary and several duplicated libraries
+  (about 265 MB for git alone). Identical files are now stored once and unpacked as symbolic links.
+- Removed an x86-64 Copilot binary (12 MB) that cannot run on a phone.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

@@ -76,6 +76,8 @@ export PYTHON_COLORS=1
             onProgress("Preparing the editor (first launch only)", 0f)
             unzip(context, RUNTIME_ZIP, dirs.runtime) { report("Unpacking Node.js and Python", it) }
             unzip(context, SERVER_ZIP, dirs.server) { report("Unpacking VS Code", it) }
+            createLinks(dirs)
+            patchBash(dirs)
             writeShippedManifest(dirs)
             restoreUserPackages(dirs)
             dirs.stamp.writeText(BuildConfig.BUILD_ID)
@@ -85,6 +87,66 @@ export PYTHON_COLORS=1
         fixScriptInterpreters(dirs)
         writeDefaultSettings(dirs)
         writeShellConfig(dirs)
+    }
+
+    /**
+     * runtime.zip stores identical files once (git's commands are all the same binary, libicudata has three
+     * names, ...) and lists the copies in usr/.codeoss-links as "link<TAB>target". Make them symbolic links.
+     */
+    private fun createLinks(dirs: Dirs) {
+        val list = File(dirs.runtime, "usr/.codeoss-links")
+        if (!list.exists()) return
+        val root = dirs.runtime.canonicalPath + File.separator
+        for (line in list.readLines()) {
+            val parts = line.split('\t')
+            if (parts.size != 2) continue
+            val link = File(dirs.runtime, parts[0])
+            val target = File(dirs.runtime, parts[1])
+            if (!link.canonicalPath.startsWith(root) || !target.canonicalPath.startsWith(root)) continue
+            link.parentFile?.mkdirs()
+            link.delete()
+            try {
+                val relative = link.parentFile!!.toPath().relativize(target.toPath())
+                java.nio.file.Files.createSymbolicLink(link.toPath(), relative)
+            } catch (e: Exception) {
+                target.copyTo(link, overwrite = true)  // no symbolic links here: keep a full copy
+                link.setExecutable(true, false)
+            }
+        }
+        list.delete()
+    }
+
+    /**
+     * Termux's bash reads a system bashrc from Termux's own folder and, if Termux is installed, prints
+     * "Permission denied" at every start (that folder belongs to another app). Point Termux's prefix inside
+     * the bash binary to a path that does not exist, which bash ignores silently. Same length, same file.
+     */
+    private fun patchBash(dirs: Dirs) {
+        val bash = File(dirs.prefix, "bin/bash")
+        if (!bash.isFile) return
+        val from = "/data/data/com.termux/files/usr".toByteArray(Charsets.ISO_8859_1)
+        val to = ("/nonexistent" + "/".repeat(from.size - 12)).toByteArray(Charsets.ISO_8859_1)
+        if (to.size != from.size) return
+        val data = bash.readBytes()
+        var changed = false
+        var i = 0
+        while (i <= data.size - from.size) {
+            var match = true
+            for (j in from.indices) {
+                if (data[i + j] != from[j]) { match = false; break }
+            }
+            if (match) {
+                System.arraycopy(to, 0, data, i, to.size)
+                changed = true
+                i += from.size
+            } else {
+                i++
+            }
+        }
+        if (changed) {
+            bash.writeBytes(data)
+            bash.setExecutable(true, false)
+        }
     }
 
     // ---- Packages the user installed with pip survive an app update.

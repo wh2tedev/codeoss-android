@@ -11,6 +11,7 @@ works for node and python, which locate their files relative to the executable.
 
 usage: fetch-runtime.py <output.zip>
 """
+import hashlib
 import io
 import os
 import posixpath
@@ -43,7 +44,7 @@ EXTRAS = [
 DROP_DIRS = [
     'include', 'share/man', 'share/doc', 'share/info', 'share/locale', 'share/bash-completion',
     'share/zsh', 'share/fish', 'lib/pkgconfig', 'lib/cmake', 'lib/node_modules/npm/docs',
-    'lib/node_modules/npm/man', 'lib/node_modules/corepack', 'var', 'tmp',
+    'lib/node_modules/npm/man', 'lib/node_modules/corepack', 'var', 'tmp', 'share/gir-1.0',
 ]
 DROP_PYTHON = ['test', 'tests', 'idlelib', 'turtledemo', 'tkinter', 'ensurepip/_bundled-unused']
 
@@ -230,8 +231,26 @@ def prune(staging):
                     os.remove(path)
 
 
+DEDUP_MIN = 16 * 1024  # smaller files are not worth a link
+LINKS_FILE = 'usr/.codeoss-links'
+
+
+def file_digest(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def write_zip(staging, output):
+    """Zips the staging folder. Termux packages hold many identical files (every git command is a copy of
+    the git binary, libicudata exists under three names, ...) and the zip has no links, so each copy would be
+    stored in full. Identical files are stored once and listed in usr/.codeoss-links as "link<TAB>target";
+    the app turns them back into symbolic links when it unpacks the runtime."""
     count = 0
+    seen = {}  # content hash -> archive name of the copy that was stored
+    links = []
     with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for root, dirs, files in os.walk(staging, followlinks=True):
             dirs.sort()
@@ -240,8 +259,16 @@ def write_zip(staging, output):
                 if not os.path.exists(path):  # dangling link
                     continue
                 arc = posixpath.join('usr', os.path.relpath(path, staging).replace(os.sep, '/'))
-                z.write(path, arc)
                 count += 1
+                if os.path.getsize(path) >= DEDUP_MIN:
+                    digest = file_digest(path)
+                    if digest in seen:
+                        links.append('%s\t%s' % (arc, seen[digest]))
+                        continue
+                    seen[digest] = arc
+                z.write(path, arc)
+        z.writestr(LINKS_FILE, '\n'.join(links) + '\n')
+    print('%d files, %d of them stored as links to an identical file' % (count, len(links)))
     return count
 
 
