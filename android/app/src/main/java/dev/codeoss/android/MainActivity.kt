@@ -172,7 +172,7 @@ class MainActivity : ComponentActivity() {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        "Build ${info.build} is ready (${info.size / 1_048_576} MB). " +
+                        "Version ${info.version} (build ${info.build}, ${info.size / 1_048_576} MB) is ready. " +
                             "Your projects, settings and extensions are kept."
                     )
                     if (progress != null) {

@@ -31,6 +31,9 @@ class Terminal {
 		this.handleFlowControl = false;
 
 		const env = Object.assign({}, options.env || process.env);
+		// node-pty sets TERM from the `name` option. Without it programs think the terminal is "dumb":
+		// no colours, and shells redraw the line badly.
+		env.TERM = options.name || env.TERM || 'xterm-256color';
 		const prefix = env.PREFIX || process.env.PREFIX;
 		const python = prefix ? path.join(prefix, 'bin', 'python3') : 'python3';
 		const list = Array.isArray(args) ? args : (args ? [String(args)] : []);

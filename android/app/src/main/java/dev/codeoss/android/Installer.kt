@@ -24,6 +24,37 @@ object Installer {
         };
     """.trimIndent() + "\n"
 
+    private val BASHRC = """
+# Managed by Code OSS for Android: replaced on every start. Put your own settings in ~/.bashrc.
+case ${'$'}- in *i*) ;; *) return ;; esac
+
+shopt -s checkwinsize histappend 2>/dev/null
+HISTFILE=~/.bash_history
+HISTSIZE=5000
+HISTCONTROL=ignoredups
+
+# Short prompt: only the folder name, so it fits on a narrow screen.
+PS1='\[\e[1;32m\]\W\[\e[0m\] \[\e[1;34m\]\${'$'}\[\e[0m\] '
+
+# Colours
+export CLICOLOR=1
+if command -v dircolors >/dev/null 2>&1; then
+  eval "${'$'}(dircolors -b)"
+else
+  export LS_COLORS='di=1;34:ln=1;36:ex=1;32:*.zip=1;31:*.gz=1;31:*.tar=1;31:*.py=33:*.js=33'
+fi
+alias ls='ls --color=auto'
+alias ll='ls -alF'
+alias la='ls -A'
+alias grep='grep --color=auto'
+alias egrep='grep -E --color=auto'
+alias fgrep='grep -F --color=auto'
+alias diff='diff --color=auto'
+export GREP_COLORS='mt=1;33'
+export LESS='-R'
+export PYTHON_COLORS=1
+""" 
+
     fun isInstalled(dirs: Dirs): Boolean =
         dirs.stamp.exists() && dirs.stamp.readText() == BuildConfig.BUILD_ID &&
             File(dirs.prefix, "bin/node").exists() && File(dirs.server, "out/server-main.js").exists()
@@ -53,6 +84,7 @@ object Installer {
         installRipgrep(dirs)
         fixScriptInterpreters(dirs)
         writeDefaultSettings(dirs)
+        writeShellConfig(dirs)
     }
 
     // ---- Packages the user installed with pip survive an app update.
@@ -186,6 +218,25 @@ object Installer {
         }
     }
 
+    /**
+     * Prompt and colours for bash. `.codeoss-bashrc` belongs to the app and is replaced on every start;
+     * `.bashrc` is the user's, created once, and only loads the app's file.
+     */
+    private fun writeShellConfig(dirs: Dirs) {
+        File(dirs.home, ".codeoss-bashrc").writeText(BASHRC)
+        val user = File(dirs.home, ".bashrc")
+        if (!user.exists()) {
+            user.writeText(
+                "# Your own settings go here. ~/.codeoss-bashrc (prompt, colours) is managed by the app.\n" +
+                    "[ -f ~/.codeoss-bashrc ] && . ~/.codeoss-bashrc\n"
+            )
+        }
+        val profile = File(dirs.home, ".bash_profile")
+        if (!profile.exists()) {
+            profile.writeText("[ -f ~/.bashrc ] && . ~/.bashrc\n")
+        }
+    }
+
     /** Default settings, written once so the user's later changes are kept. */
     private fun writeDefaultSettings(dirs: Dirs) {
         val python = File(dirs.prefix, "bin/python3").path
@@ -231,6 +282,13 @@ object Installer {
         // run here. Use its JavaScript locator, and the classic interpreter picker.
         json.put("python.locator", "js")
         json.put("python.useEnvironmentsExtension", false)
+        // The terminal runs bash from the bundled runtime instead of Android's basic /system/bin/sh.
+        val bash = File(dirs.prefix, "bin/bash")
+        if (bash.exists()) {
+            json.put("terminal.integrated.defaultProfile.linux", "bash")
+            val profile = org.json.JSONObject().put("path", bash.path).put("icon", "terminal-bash")
+            json.put("terminal.integrated.profiles.linux", org.json.JSONObject().put("bash", profile))
+        }
         file.writeText(json.toString(2) + "\n")
     }
 

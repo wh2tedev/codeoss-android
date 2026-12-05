@@ -31,6 +31,16 @@ jobs:
       - name: Checkout this repository
         uses: actions/checkout@v4
 
+      - name: Read the version
+        run: |
+          VERSION=$(tr -d '[:space:]' < VERSION)
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "VERSION must be a semantic version like 1.2.3 (found '$VERSION')" >&2
+            exit 1
+          fi
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Version $VERSION, build ${{ github.run_number }}"
+
       - name: Checkout microsoft/vscode
         uses: actions/checkout@v4
         with:
@@ -81,6 +91,11 @@ jobs:
           sub('src/vs/platform/environment/node/userDataPath.ts',
               "\t\tcase 'linux':\n\t\t\tappDataPath",
               "\t\tcase 'linux':\n\t\tcase 'android':\n\t\t\tappDataPath")
+
+          # The terminal's WebGL renderer draws garbled glyphs in Android's WebView. Use the DOM renderer.
+          sub('src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts',
+              "\t\t],\n\t\tdefault: 'auto',\n\t\tdescription: localize('terminal.integrated.gpuAcceleration',",
+              "\t\t],\n\t\tdefault: 'off',\n\t\tdescription: localize('terminal.integrated.gpuAcceleration',")
 
           # Forked helpers also run extensions (Python's among them), which read process.platform on their
           # own. Make every forked process report 'linux'. This runs before any other module is loaded.
@@ -157,6 +172,11 @@ jobs:
                   print(f'{v/1048576:8.1f}  {k}')
           PY
 
+      - name: Make the app icon from the Code - OSS logo
+        run: |
+          sudo apt-get install -y --no-install-recommends python3-pil
+          python3 android/tools/make-icon.py vscode/resources/server/code-512.png android/app/src/main/res
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -188,12 +208,12 @@ jobs:
           fi
 
       - name: Build the APK
-        run: gradle -p android assembleRelease -PversionCode=${{ github.run_number }} -PbuildId=${{ github.sha }} -PupdateRepo=${{ github.repository }}
+        run: gradle -p android assembleRelease -PversionCode=${{ github.run_number }} -PversionName=$APP_VERSION -PbuildId=${{ github.sha }} -PupdateRepo=${{ github.repository }}
 
       - name: Name the APK
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/release/*.apk "dist/CodeOSS-android-${{ github.run_number }}.apk"
+          cp android/app/build/outputs/apk/release/*.apk "dist/CodeOSS-${APP_VERSION}-build${{ github.run_number }}.apk"
           ls -lh dist
 
       - name: Upload the APK
@@ -209,6 +229,24 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "build-${{ github.run_number }}" dist/*.apk \
-            --title "Build ${{ github.run_number }}" \
-            --notes "Automatic build of ${{ github.sha }} (VS Code ${{ env.VSCODE_REF }})"
+          # The tag is the version plus the build number: v1.2.3+57 (semver build metadata). The app compares
+          # the number after the "+" with its own versionCode to know whether an update is newer.
+          python3 - <<'PY' > notes.md
+          import re, os
+          version = os.environ['APP_VERSION']
+          text = open('CHANGELOG.md', encoding='utf-8').read() if os.path.exists('CHANGELOG.md') else ''
+          m = re.search(r'^## \[' + re.escape(version) + r'\][^\n]*\n(.*?)(?=^## \[|\Z)', text, re.S | re.M)
+          print(m.group(1).strip() if m else 'No changelog entry for this version.')
+          print()
+          print('---')
+          print('Built from commit ${{ github.sha }} with VS Code (Code - OSS) `${{ env.VSCODE_REF }}`.')
+          print()
+          print('This APK contains free software under several licenses, including GPL programs (bash, git, GNU')
+          print('coreutils and others). Their licenses are in the app (`usr/share/licenses`) and in')
+          print('THIRD_PARTY_NOTICES.md. Source code: the upstream projects, and the Termux build recipes at')
+          print('https://github.com/termux/termux-packages; the exact package versions are listed in')
+          print('`usr/share/licenses/PACKAGES.txt` inside the runtime.')
+          PY
+          gh release create "v${APP_VERSION}+${{ github.run_number }}" dist/*.apk \
+            --title "Code OSS for Android ${APP_VERSION} (build ${{ github.run_number }})" \
+            --notes-file notes.md

@@ -44,7 +44,8 @@ class NodeServer(private val dirs: Dirs, private val token: String, val port: In
         env["HOME"] = dirs.home.path
         env["TMPDIR"] = dirs.tmp.path
         env["LANG"] = "en_US.UTF-8"
-        env["SHELL"] = "/system/bin/sh"
+        val bash = File(dirs.prefix, "bin/bash")
+        env["SHELL"] = if (bash.exists()) bash.path else "/system/bin/sh"
         env["SSL_CERT_FILE"] = "$prefix/etc/tls/cert.pem"
         // Termux's builds look for their OpenSSL config under /data/data/com.termux, which this app cannot read.
         val opensslConf = File(dirs.runtime, "openssl.cnf")

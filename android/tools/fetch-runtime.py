@@ -25,7 +25,10 @@ REPO = 'https://packages.termux.dev/apt/termux-main/'
 INDEX = REPO + 'dists/stable/main/binary-aarch64/Packages'
 PREFIX = '/data/data/com.termux/files/usr'
 
-ROOTS = ['nodejs', 'python', 'python-pip', 'git', 'ripgrep', 'ca-certificates']
+ROOTS = ['nodejs', 'python', 'python-pip', 'git', 'ripgrep', 'ca-certificates',
+         # A real shell and the usual tools (Android's own sh and toybox are very basic: no colours, poor
+         # line editing).
+         'bash', 'coreutils', 'grep', 'sed', 'findutils', 'less', 'nano']
 
 # Python libraries with native code. PyPI has no wheels for Android and the device has no compiler, so
 # they come prebuilt from Termux. Optional: a name that is not in the repository is skipped with a notice
@@ -175,7 +178,39 @@ def unpack_deb(data, staging):
                     shutil.copyfile(os.path.join(staging, link), target)
 
 
+def keep_licenses(staging):
+    """Copies each package's licence text to share/licenses/<package>/ before share/doc is dropped."""
+    doc = os.path.join(staging, 'share', 'doc')
+    out = os.path.join(staging, 'share', 'licenses')
+    if not os.path.isdir(doc):
+        return
+    for pkg in sorted(os.listdir(doc)):
+        pkg_dir = os.path.join(doc, pkg)
+        if not os.path.isdir(pkg_dir):
+            continue
+        for name in os.listdir(pkg_dir):
+            src = os.path.join(pkg_dir, name)
+            if name.lower().startswith(('copyright', 'license', 'licence', 'copying', 'notice')) \
+                    and os.path.isfile(src):  # isfile follows symbolic links
+                os.makedirs(os.path.join(out, pkg), exist_ok=True)
+                shutil.copyfile(src, os.path.join(out, pkg, name))
+
+
+def write_package_list(staging, selected):
+    out = os.path.join(staging, 'share', 'licenses')
+    os.makedirs(out, exist_ok=True)
+    lines = ['Packages in this runtime, from the Termux repository (https://packages.termux.dev).',
+             'Build recipes and patches: https://github.com/termux/termux-packages',
+             'Licence texts: the folders next to this file, and ../LICENSES.', '']
+    for name in sorted(selected):
+        fields = selected[name]
+        lines.append('%s %s  %s' % (name, fields.get('Version', ''), fields.get('Homepage', '')))
+    with open(os.path.join(out, 'PACKAGES.txt'), 'w', encoding='utf-8') as f:
+        f.write('\n'.join(lines) + '\n')
+
+
 def prune(staging):
+    keep_licenses(staging)
     for rel in DROP_DIRS:
         shutil.rmtree(os.path.join(staging, rel), ignore_errors=True)
     lib = os.path.join(staging, 'lib')
@@ -229,8 +264,9 @@ def main():
             print('  %s %s' % (name, fields.get('Version', '')))
             unpack_deb(fetch(url), staging)
         prune(staging)
+        write_package_list(staging, selected)
 
-        for required in ('bin/node', 'bin/python3', 'bin/rg'):
+        for required in ('bin/node', 'bin/python3', 'bin/rg', 'bin/bash'):
             if not os.path.exists(os.path.join(staging, required)):
                 raise SystemExit('The runtime has no %s' % required)
 

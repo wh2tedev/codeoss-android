@@ -13,11 +13,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** A newer build published as a GitHub Release. */
-data class UpdateInfo(val build: Int, val apkUrl: String, val size: Long)
+data class UpdateInfo(val version: String, val build: Int, val apkUrl: String, val size: Long)
 
 /**
  * Updates the app from the GitHub Releases of [BuildConfig.UPDATE_REPO]. CI publishes every build as the
- * release `build-N` (N is also the app's versionCode) with the APK attached. Every build is signed with
+ * release `vX.Y.Z+N` (N is also the app's versionCode) with the APK attached. Every build is signed with
  * the same key, so Android installs the new APK over the old one and keeps the app's data.
  *
  * All functions except [install] and [openInstallSettings] block: call them off the main thread.
@@ -29,13 +29,17 @@ object Updater {
     /** Returns the latest release when it is newer than this build, otherwise null. */
     fun check(): UpdateInfo? {
         val json = JSONObject(readText("https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest"))
-        val build = Regex("""\d+""").find(json.optString("tag_name"))?.value?.toIntOrNull() ?: return null
+        // Tags look like v1.2.3+57 (version + build number). The older form "build-57" also works.
+        val tag = json.optString("tag_name")
+        val build = Regex("""(\d+)$""").find(tag)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+        val version = tag.removePrefix("v").substringBefore('+').takeIf { it.isNotBlank() && it.first().isDigit() }
+            ?: BuildConfig.VERSION_NAME
         if (build <= BuildConfig.VERSION_CODE) return null
         val assets = json.optJSONArray("assets") ?: return null
         for (i in 0 until assets.length()) {
             val asset = assets.getJSONObject(i)
             if (asset.optString("name").endsWith(".apk")) {
-                return UpdateInfo(build, asset.getString("browser_download_url"), asset.optLong("size", 0L))
+                return UpdateInfo(version, build, asset.getString("browser_download_url"), asset.optLong("size", 0L))
             }
         }
         return null
